@@ -25,15 +25,6 @@ typedef NTSTATUS(WINAPI* pNtQueryInformationThread)(
 
 typedef NTSTATUS(NTAPI* pRtlGetVersion)(POSVERSIONINFOEXW);
 
-// 有时可能出现主线程退出但进程还在的情况(例如crypt32.dll线程残留), 故使用ExitProcess显式退出
-static int Exit(_In_ UINT uExitCode, _In_opt_ HANDLE hProcess) {
-	if (hProcess) {
-		CloseHandle(hProcess);
-	}
-	ExitProcess(uExitCode);
-	return uExitCode;
-}
-
 static void* __cdecl Memset(void* dest, int ch, SIZE_T count)
 {
 	__stosb((unsigned char*)dest, (unsigned char)ch, count);
@@ -182,12 +173,9 @@ static BOOL IsProcessTerminateSelf(
 	return FALSE;
 }
 
-int WINAPI DebuggerEntryPoint(
-	_In_ HINSTANCE hInstance, 
-	_In_opt_ HINSTANCE hPrevInstance, 
-	_In_ LPWSTR lpCmdLine, 
-	_In_ int nCmdShow
-) {
+void DebuggerEntryPoint(PVOID Peb) {
+	UNREFERENCED_PARAMETER(Peb);
+
 	DWORD dwProcessId = 0;
 	WCHAR lpDumpFile[MAX_PATH];
 	BOOL bKillOnExit = TRUE;
@@ -208,7 +196,9 @@ int WINAPI DebuggerEntryPoint(
 	if (argv && argc > 2) {
 		if (!StrToIntExW(argv[1], STIF_DEFAULT, (int*)&dwProcessId)) {
 			LocalFree(argv);
-			return Exit(STATUS_INVALID_PARAMETER_1, NULL);
+
+			ExitProcess(STATUS_INVALID_PARAMETER_1);
+			return;
 		}
 		(void)lstrcpynW(lpDumpFile, argv[2], MAX_PATH);
 		if (argc > 3) {
@@ -232,7 +222,9 @@ int WINAPI DebuggerEntryPoint(
 		LocalFree(argv);
 	} else {
 		LocalFree(argv);
-		return Exit(STATUS_INVALID_PARAMETER_MIX, NULL);
+
+		ExitProcess(STATUS_INVALID_PARAMETER_MIX);
+		return;
 	}
 
 	// 消除游标反馈, 因为子系统为WINDOWS但却未创建任何窗口
@@ -241,12 +233,15 @@ int WINAPI DebuggerEntryPoint(
 	PeekMessageW(&msg, NULL, 0, 0, PM_NOREMOVE);
 
 	if (!DebugActiveProcess(dwProcessId)) {
-		return Exit(STATUS_DEBUG_ATTACH_FAILED, NULL);
+		ExitProcess(STATUS_DEBUG_ATTACH_FAILED);
+		return;
 	}
 	HANDLE hProcess = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, FALSE, dwProcessId);
 	if (!hProcess) {
 		DebugActiveProcessStop(dwProcessId);
-		return Exit(STATUS_ACCESS_DENIED, NULL);
+
+		ExitProcess(STATUS_ACCESS_DENIED);
+		return;
 	}
 	DebugSetProcessKillOnExit(bKillOnExit);
 
@@ -347,7 +342,10 @@ int WINAPI DebuggerEntryPoint(
 					// 使目标进程的UnhandledExceptionFilter在调试器断开后也有机会执行
 					ContinueDebugEvent(dwProcessId, DebugEvent.dwThreadId, DBG_CONTINUE);
 					DebugActiveProcessStop(dwProcessId);
-					return Exit(uExitCode, hProcess);
+
+					CloseHandle(hProcess);
+					ExitProcess(uExitCode);
+					return;
 				}
 				ContinueDebugEvent(dwProcessId, DebugEvent.dwThreadId, DBG_EXCEPTION_NOT_HANDLED);
 				break;
@@ -396,7 +394,10 @@ int WINAPI DebuggerEntryPoint(
 								);
 								ContinueDebugEvent(dwProcessId, DebugEvent.dwThreadId, DBG_CONTINUE);
 								DebugActiveProcessStop(dwProcessId);
-								return Exit(uExitCode, hProcess);
+
+								CloseHandle(hProcess);
+								ExitProcess(uExitCode);
+								return;
 							}
 						}
 					}
@@ -429,7 +430,10 @@ int WINAPI DebuggerEntryPoint(
 				}
 				ContinueDebugEvent(dwProcessId, DebugEvent.dwThreadId, DBG_CONTINUE);
 				DebugActiveProcessStop(dwProcessId);
-				return Exit(uExitCode, hProcess);
+
+				CloseHandle(hProcess);
+				ExitProcess(uExitCode);
+				return;
 
 			case LOAD_DLL_DEBUG_EVENT:
 				if (DebugEvent.u.LoadDll.hFile) {
@@ -445,5 +449,7 @@ int WINAPI DebuggerEntryPoint(
 	}
 
 	DebugActiveProcessStop(dwProcessId);
-	return Exit(STATUS_DEBUGGER_INACTIVE, hProcess);
+
+	CloseHandle(hProcess);
+	ExitProcess(STATUS_DEBUGGER_INACTIVE);
 }
