@@ -41,7 +41,7 @@ CrashHandler.exe 1234 C:\dumps\crash.dmp
 CrashHandler.exe 1234 C:\dumps\crash.dmp false true
 
 自定义DumpType(仅包含MiniDumpNormal)
-CrashHandler.exe 1234 C:\dumps\crash.dmp true false 0x00000000
+CrashHandler.exe 1234 C:\dumps\crash.dmp true false 0
 ```
 
 ## `AbnormalExitDump`
